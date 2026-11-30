@@ -961,7 +961,7 @@ function importJSON(file){
     try{
       var s=JSON.parse(rd.result);
       if(!s||s.version!==2||!Array.isArray(s.groups)||!Array.isArray(s.subcats)||!Array.isArray(s.txns)) throw new Error("bad");
-      state=s; migrateLiquid(state); saveState(); month=state.month||month; renderAll();
+      state=s; migrateLiquid(state); saveState(); renderAll(); /* v19: import nie zmienia przegladanego miesiaca */
     }catch(e){ alert("Plik nie wygląda na kopię tej aplikacji (oczekiwano formatu v2)."); }
   };
   rd.readAsText(file);
@@ -3584,7 +3584,7 @@ function syncPull(auto){
       var s;
       try{ s=JSON.parse(txt); }catch(e){ throw new Error("Odszyfrowane dane nie są poprawnym JSON-em."); }
       if(!s || s.version!==2 || !Array.isArray(s.groups) || !Array.isArray(s.txns)) throw new Error("Odszyfrowane dane nie są zgodne z formatem aplikacji (v2).");
-      state=s; migrateLiquid(state); month=(state.month&&state.month.length>=7)?state.month.slice(0,7):currentMonth(); editTxnId=null;
+      state=s; migrateLiquid(state); editTxnId=null; /* v19: pobranie z serwera nie zmienia przegladanego miesiaca */
       saveState();
       var m2=syncLoadMeta(); m2.dirty=false; m2.lastPull=new Date().toISOString(); m2.lastRemoteAt=payload.updatedAt; syncSaveMeta(m2);
       syncStatus((auto?"Zaktualizowano dane z serwera":"Pobrano dane z serwera")+" (wersja z "+syncFmtDate(payload.updatedAt)+").");
@@ -3750,7 +3750,7 @@ document.getElementById("view").addEventListener("click",function(ev){
   else if(a==="clear"){
     if(confirm("Usunąć WSZYSTKIE dane (transakcje, budżety, kategorie) i przywrócić stan początkowy?")){
       try{ localStorage.removeItem(STORAGE_KEY); }catch(e){}
-      state=JSON.parse(JSON.stringify(SEED)); month=state.month||currentMonth(); editTxnId=null; renderAll();
+      state=JSON.parse(JSON.stringify(SEED)); editTxnId=null; renderAll(); /* v19: reset nie zmienia przegladanego miesiaca */
     }
   }
 });
@@ -3794,7 +3794,7 @@ document.getElementById("view").addEventListener("change",function(ev){
 // ---------- start ----------
 state=loadState();
 if(!state){ state=JSON.parse(JSON.stringify(SEED)); saveState(); }
-month=(state.month&&state.month.length>=7)?state.month.slice(0,7):currentMonth();
+month=currentMonth(); /* v19: start zawsze na biezacym miesiacu */
 try{ if(!localStorage.getItem(STORAGE_KEY)) saveState(); }catch(e){ showStorageWarn(); }
 try{
   // świeże urządzenie (stan = przykładowy seed) nie ma lokalnych zmian do stracenia
