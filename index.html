@@ -408,12 +408,13 @@ function kpi(m,key,val){ var k=m+"::"+key; if(arguments.length===2) return (k in
 function budgetRows(m){
   return state.groups.map(function(g){
     var subs=subsOf(g.id).map(function(s){
-      var plan=planOf(m,s.id), spent=spentOf(m,s.id);
-      return {sub:s, plan:plan, spent:spent, left:Math.round((plan-spent)*100)/100};
+      var plan=planOf(m,s.id), spent=spentOf(m,s.id), pmv=spentOf(addMonths(m,-1),s.id);
+      return {sub:s, plan:plan, spent:spent, pm:pmv, left:Math.round((plan-spent)*100)/100};
     });
     var plan=subs.reduce(function(a,x){return a+x.plan;},0);
     var spent=subs.reduce(function(a,x){return a+x.spent;},0);
-    return {group:g, subs:subs, plan:Math.round(plan*100)/100, spent:Math.round(spent*100)/100, left:Math.round((plan-spent)*100)/100};
+    var pmv=subs.reduce(function(a,x){return a+x.pm;},0);
+    return {group:g, subs:subs, plan:Math.round(plan*100)/100, spent:Math.round(spent*100)/100, pm:Math.round(pmv*100)/100, left:Math.round((plan-spent)*100)/100};
   });
 }
 function spentOf(m,subId){
@@ -713,12 +714,13 @@ function renderBudzety(){
 
   budgetRows(m).forEach(function(r){
     h+='<div class="card" style="margin-top:12px"><div class="grouphdr"><div><span class="dot" style="background:'+groupColor(r.group.id)+';margin-right:6px"></span>'+esc(r.group.name)+' <span class="badge t-'+r.group.type+'">'+TYPE_LABEL[r.group.type]+'</span></div>'
-      +'<div class="num">Plan: <b>'+pln(r.plan)+"</b> · Wykonanie: <b>"+pln(r.spent)+"</b> · Zostało: <b class='"+(r.left<0?"neg":"pos")+"'>"+pln(r.left)+"</b></div></div>";
-    h+='<div style="overflow-x:auto;margin-top:6px"><table><tr><th>Podkategoria</th><th>P/Z</th><th class="num">Plan</th><th class="num">Wykonanie</th><th class="num">Zostało</th></tr>';
+      +'<div class="num">PM: <b class="mut" title="Wykonanie z '+monthLabel(addMonths(m,-1))+'">'+pln(r.pm)+"</b> · Plan: <b>"+pln(r.plan)+"</b> · Wykonanie: <b>"+pln(r.spent)+"</b> · Zostało: <b class='"+(r.left<0?"neg":"pos")+"'>"+pln(r.left)+"</b></div></div>";
+    h+='<div style="overflow-x:auto;margin-top:6px"><table><tr><th>Podkategoria</th><th>P/Z</th><th class="num" title="Poprzedni miesiąc: wykonanie z '+monthLabel(addMonths(m,-1))+'">PM</th><th class="num">Plan</th><th class="num">Wykonanie</th><th class="num">Zostało</th></tr>';
     r.subs.forEach(function(x){
       var pct=x.plan>0?Math.round(x.spent/x.plan*100):(x.spent>0?100:0);
       h+="<tr><td>"+esc(x.sub.name)+(x.sub.note?' <span class="mut" style="font-size:11px">('+esc(x.sub.note)+")</span>":"")+"</td>"
         +"<td>"+(x.sub.pz?'<span class="badge '+x.sub.pz+'" title="'+(x.sub.pz==="P"?"Podstawowe (potrzeby)":"Zapasowe (chcenia)")+'">'+x.sub.pz+"</span>":'<span class="mut">-</span>')+"</td>"
+        +'<td class="num mut" title="Wykonanie z '+monthLabel(addMonths(m,-1))+'">'+pln(x.pm)+"</td>"
         +'<td class="num"><input class="amount" data-plan="'+x.sub.id+'" value="'+(x.plan?x.plan.toString().replace(".",","):"")+'" placeholder="0,00"></td>'
         +'<td class="num">'+pln(x.spent)+' <span class="mut" style="font-size:11px">('+pct+"%)</span></td>"
         +'<td class="num '+(x.left<0?"neg":"pos")+'">'+pln(x.left)+"</td></tr>";
