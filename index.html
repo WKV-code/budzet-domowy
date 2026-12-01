@@ -687,12 +687,12 @@ function renderBudzety(){
     +'<div class="card"><h3>Dyspozycja wpływów</h3><div class="big '+dCls+'"'+dStyle+'>'+pln(dysp)+'</div>'
     +'<div class="hint">Suma Środków do Dyspozycji minus suma planów kategorii ('+pln(z.plan)+'). '+dTxt+'</div></div>'
     +"</div>";
-  var pm=addMonths(m,-1), cc=liquidCarryList(m);
-  if(cc.n>0){
+  var pm=addMonths(m,-1), cc=liquidCarryList(m), oc=liquidOpenList(m);
+  if(cc.n>0||oc.n>0){
     h+='<div class="card" style="margin-top:12px"><div class="row" style="align-items:center;gap:10px">'
-      +'<button class="btn" data-action="liquid-carry">Przenieś stany z '+monthLabel(pm)+' do Plan</button>'
-      +'<span class="mut" style="font-size:13px">'+cc.n+' poz. płynnych bez planu, razem '+pln(cc.sum)+'</span></div>'
-      +'<div class="hint" style="margin-top:6px">Kopiuje stan na koniec '+monthLabel(pm)+' (zakładka Płynne środki: lokaty, konta, portfele) do pól Plan w tym miesiącu. Karta kredytowa przenosi się jako saldo, bez limitu karty. Istniejących planów nie nadpisuje.</div></div>';
+      +'<button class="btn" data-action="liquid-carry">Przenieś stany z '+monthLabel(pm)+'</button>'
+      +'<span class="mut" style="font-size:13px">'+cc.n+' poz. bez planu (razem '+pln(cc.sum)+'), '+oc.n+' bez otwarcia (razem '+pln(oc.sum)+')</span></div>'
+      +'<div class="hint" style="margin-top:6px">Kopiuje stan na koniec '+monthLabel(pm)+' (zakładka Płynne środki: lokaty, konta, portfele) do pól Plan w tym miesiącu oraz tworzy transakcje otwarcia z datą 1. dnia miesiąca dla pozycji płynnych, które nie mają jeszcze żadnych transakcji w tym miesiącu. Karta kredytowa przenosi się jako saldo, bez limitu karty. Istniejących planów i transakcji nie nadpisuje.</div></div>';
   }
   h+='<div class="card" style="margin-top:12px"><h3>Plan wpływów: '+monthLabel(m)+'</h3><table>'
     +"<tr><th>Dochód</th><th class='num'>Plan (założone)</th><th class='num'>Wpłynęło</th><th class='num'>Różnica</th></tr>";
@@ -784,6 +784,33 @@ function liquidCarryList(m){
   });
   return {list:out, n:out.length, sum:Math.round(sum*100)/100};
 }
+function liquidOpenList(m){
+  if(!state.liquid) migrateLiquid(state);
+  var pm=addMonths(m,-1), out=[], sum=0, ci=cardInfo(), txm=txnsOf(m);
+  state.liquid.positions.forEach(function(p){
+    if(!p.subId) return;
+    if(!(subById(p.subId))) return;
+    var has=false;
+    for(var i=0;i<txm.length;i++){ if(txm[i].catId===p.subId){ has=true; break; } }
+    if(has) return; /* v20: nie dodawaj otwarcia, gdy w tym miesiacu sa juz transakcje w kategorii */
+    var v=Math.round(liquidVal(p,pm)*100)/100;
+    if(ci && ci.sub && ci.sub.id===p.subId) v=Math.round((v-ci.limit)*100)/100;
+    if(!v) return;
+    out.push({posId:p.id, subId:p.subId, val:v});
+    sum+=v;
+  });
+  return {list:out, n:out.length, sum:Math.round(sum*100)/100};
+}
+function liquidCarryDo(m){ /* v20: plany + transakcje otwarcia */
+  var cc=liquidCarryList(m), oc=liquidOpenList(m), planSum=0, openSum=0;
+  cc.list.forEach(function(x){ setPlan(m, x.subId, x.val); planSum+=x.val; });
+  oc.list.forEach(function(x){
+    state.txns.push({id:uid(), date:m+"-01", kind:"expense", catId:x.subId, amount:x.val, note:"Otwarcie: stan z "+monthLabel(addMonths(m,-1))});
+    openSum+=x.val;
+  });
+  if(oc.n) saveState();
+  return {plans:cc.n, opens:oc.n, planSum:Math.round(planSum*100)/100, openSum:Math.round(openSum*100)/100};
+}
 function setLiquidManual(pm,posId,v){
   if(!state.liquid) migrateLiquid(state);
   var k=pm+"::pos:"+posId;
@@ -824,9 +851,11 @@ function renderPlynne(){
     +'<button class="btn" data-action="add-liquid">Dodaj pozycję</button></div>';
   h+='<div class="hint" style="margin-top:6px">Nową pozycję można od razu powiązać z kategorią; wtedy jej stan w kolejnych miesiącach zapisze się sam z zakładki Budżety. \u201e\u2013 brak powiązania \u2013\u201d to pozycja z wpisanym ręcznie stanem.</div>';
   var opv=oszczPoprz(month), mmatch=(opv!==null && Math.abs(opv-tot)<=0.005);
-  h+='<div class="hint" style="margin-top:8px'+((opv!==null&&!mmatch)?';color:var(--red)':'')+'">'
+  var cli=cardInfo(), clim=(cli&&cli.limit)?cli.limit:0;
+  var limmatch=(opv!==null && !mmatch && clim>0 && Math.abs((tot-opv)-clim)<=0.005); /* v20: roznica rowna limitowi karty nie jest bledem */
+  h+='<div class="hint" style="margin-top:8px'+((opv!==null&&!mmatch&&!limmatch)?';color:var(--red)':'')+'">'
     +'Oszczędności z końca poprzedniego miesiąca (Pulpit, Bilans miesiąca): '+((opv===null)?"nie ustawiono":pln(opv))
-    +((opv!==null)?(mmatch?' \u2013 zgodne z sumą powyżej.':' \u2013 UWAGA: kwota różni się od sumy powyżej o '+pln(Math.abs(Math.round((tot-opv)*100)/100))+' (karta kredytowa liczona jest tu z limitem, jak w arkuszu); warto uzgodnić.'):'')+'</div>';
+    +((opv===null)?'':(mmatch?' \u2013 zgodne z sumą powyżej.':(limmatch?' \u2013 zgodne: różnica ('+pln(Math.abs(Math.round((tot-opv)*100)/100))+') to dokładnie limit karty, liczone poprawnie według dwóch różnych konwencji.':' \u2013 UWAGA: kwota różni się od sumy powyżej o '+pln(Math.abs(Math.round((tot-opv)*100)/100))+' (karta kredytowa liczona jest tu z limitem, jak w arkuszu); warto uzgodnić.')))+'</div>';
   h+='</div>';
   return h;
 }
@@ -3721,14 +3750,13 @@ document.getElementById("view").addEventListener("click",function(ev){
     syncStatus("Konfiguracja wczytana z kodu.");
     syncPull(false);
   }
-  else if(a==="liquid-carry"){
-    var cc=liquidCarryList(month);
-    if(!cc.n){ alert("Wszystkie pozycje płynne mają już plan w tym miesiącu."); return; }
-    cc.list.forEach(function(x){ setPlan(month, x.subId, x.val); });
-    alert("Przeniesiono stany z poprzedniego miesiąca do "+cc.n+" pozycji Plan (razem "+pln(cc.sum)+").");
+    else if(a==="liquid-carry"){
+    var cr=liquidCarryDo(month);
+    if(!cr.plans && !cr.opens){ alert("Wszystkie pozycje płynne mają już plan i transakcje otwarcia w tym miesiącu."); return; }
+    alert("Przeniesiono stany z poprzedniego miesiąca: "+cr.plans+" planów (razem "+pln(cr.planSum)+"), utworzono "+cr.opens+" transakcji otwarcia (razem "+pln(cr.openSum)+").");
     renderView();
   }
-  else if(a==="sync-clear"){
+else if(a==="sync-clear"){
     if(confirm("Usunąć ustawienia synchronizacji z tego urządzenia (token i hasło)?\n\nDane lokalne i dane na serwerze pozostają bez zmian.")){
       try{ localStorage.removeItem(SYNC_CFG_KEY); }catch(e){}
       syncMsg=null; renderView();
