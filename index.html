@@ -67,7 +67,19 @@ form.txn label{display:flex;flex-direction:column;font-size:11px;color:var(--mut
 .grouphdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .progress-list .item{margin-bottom:10px}
 .progress-list .top{display:flex;justify-content:space-between;font-size:13px;gap:8px}
-@media (max-width:640px){ .amount{width:90px} }
+@media (max-width:640px){
+  .amount{width:90px}
+  /* v22: tabele „mw” na telefonie — zawijanie wierszy zamiast przewijania w bok */
+  table.mw{display:block}
+  table.mw thead{display:none}
+  table.mw tr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line)}
+  table.mw tr:last-child{border-bottom:none}
+  table.mw td{display:block;border-bottom:none;padding:0;text-align:right}
+  table.mw td.cat{flex:1 1 100%;text-align:left;font-weight:600}
+  table.mw td.pz{text-align:center}
+  table.mw td[data-label]::before{content:attr(data-label);display:block;font-size:10px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:1px}
+  .grouphdr .num{font-size:12px}
+}
 .catbal{margin-top:10px;padding:9px 12px;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:8px;background:var(--bg);display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
 </style>
 </head>
@@ -695,35 +707,35 @@ function renderBudzety(){
       +'<span class="mut" style="font-size:13px">'+cc.n+' poz. bez planu (razem '+pln(cc.sum)+'), '+oc.n+' bez otwarcia (razem '+pln(oc.sum)+')</span></div>'
       +'<div class="hint" style="margin-top:6px">Kopiuje stan na koniec '+monthLabel(pm)+' (zakładka Płynne środki: lokaty, konta, portfele) do pól Plan w tym miesiącu oraz tworzy transakcje otwarcia z datą 1. dnia miesiąca dla pozycji płynnych, które nie mają jeszcze żadnych transakcji w tym miesiącu. Karta kredytowa przenosi się jako saldo, bez limitu karty. Istniejących planów i transakcji nie nadpisuje.</div></div>';
   }
-  h+='<div class="card" style="margin-top:12px"><h3>Plan wpływów: '+monthLabel(m)+'</h3><table>'
+  h+='<div class="card" style="margin-top:12px"><h3>Plan wpływów: '+monthLabel(m)+'</h3><table class="mw">'
     +"<tr><th>Dochód</th><th class='num'>Plan (założone)</th><th class='num'>Wpłynęło</th><th class='num'>Różnica</th></tr>";
   var incTotPlan=0, incTotAct=0;
   state.incomeCats.forEach(function(c){
     var plan=incPlanOf(m,c.id), act=incSpentOf(m,c.id), diff=Math.round((act-plan)*100)/100;
     incTotPlan+=plan; incTotAct+=act;
-    h+="<tr><td>"+esc(c.name)+(c.passive?' <span class="badge Z">Z/S</span>':"")+"</td>"
-      +'<td class="num"><input class="amount" data-incplan="'+c.id+'" value="'+(plan?plan.toString().replace(".",","):"")+'" placeholder="0,00"></td>'
-      +'<td class="num">'+pln(act)+'</td><td class="num '+(diff>0?"pos":"mut")+'">'+pln(diff)+"</td></tr>";
+    h+="<tr><td class='cat'>"+esc(c.name)+(c.passive?' <span class="badge Z">Z/S</span>':"")+"</td>"
+      +'<td class="num" data-label="Plan"><input class="amount" data-incplan="'+c.id+'" value="'+(plan?plan.toString().replace(".",","):"")+'" placeholder="0,00"></td>'
+      +'<td class="num" data-label="Wpłynęło">'+pln(act)+'</td><td class="num '+(diff>0?"pos":"mut")+'" data-label="Różnica">'+pln(diff)+"</td></tr>";
   });
   var incTotDiff=Math.round((incTotAct-incTotPlan)*100)/100;
-  h+="<tr style='border-top:2px solid var(--line,#ddd)'><td><b>Razem</b></td>"
-    +'<td class="num"><b>'+pln(incTotPlan)+'</b></td>'
-    +'<td class="num"><b>'+pln(incTotAct)+'</b></td>'
-    +'<td class="num '+(incTotDiff>0?"pos":"mut")+'"><b>'+pln(incTotDiff)+"</b></td></tr>";
+  h+="<tr style='border-top:2px solid var(--line,#ddd)'><td class='cat'><b>Razem</b></td>"
+    +'<td class="num" data-label="Plan"><b>'+pln(incTotPlan)+'</b></td>'
+    +'<td class="num" data-label="Wpłynęło"><b>'+pln(incTotAct)+'</b></td>'
+    +'<td class="num '+(incTotDiff>0?"pos":"mut")+'" data-label="Różnica"><b>'+pln(incTotDiff)+"</b></td></tr>";
   h+="</table></div>";
 
   budgetRows(m).forEach(function(r){
     h+='<div class="card" style="margin-top:12px"><div class="grouphdr"><div><span class="dot" style="background:'+groupColor(r.group.id)+';margin-right:6px"></span>'+esc(r.group.name)+' <span class="badge t-'+r.group.type+'">'+TYPE_LABEL[r.group.type]+'</span></div>'
       +'<div class="num">PM: <b class="mut" title="Wykonanie z '+monthLabel(addMonths(m,-1))+'">'+pln(r.pm)+"</b> · Plan: <b>"+pln(r.plan)+"</b> · Wykonanie: <b>"+pln(r.spent)+"</b> · Zostało: <b class='"+(r.left<0?"neg":"pos")+"'>"+pln(r.left)+"</b></div></div>";
-    h+='<div style="overflow-x:auto;margin-top:6px"><table><tr><th>Podkategoria</th><th>P/Z</th><th class="num" title="Poprzedni miesiąc: wykonanie z '+monthLabel(addMonths(m,-1))+'">PM</th><th class="num">Plan</th><th class="num">Wykonanie</th><th class="num">Zostało</th></tr>';
+    h+='<div style="overflow-x:auto;margin-top:6px"><table class="mw"><tr><th>Podkategoria</th><th>P/Z</th><th class="num" title="Poprzedni miesiąc: wykonanie z '+monthLabel(addMonths(m,-1))+'">PM</th><th class="num">Plan</th><th class="num">Wykonanie</th><th class="num">Zostało</th></tr>';
     r.subs.forEach(function(x){
       var pct=x.plan>0?Math.round(x.spent/x.plan*100):(x.spent>0?100:0);
-      h+="<tr><td>"+esc(x.sub.name)+(x.sub.note?' <span class="mut" style="font-size:11px">('+esc(x.sub.note)+")</span>":"")+"</td>"
-        +"<td>"+(x.sub.pz?'<span class="badge '+x.sub.pz+'" title="'+(x.sub.pz==="P"?"Podstawowe (potrzeby)":"Zapasowe (chcenia)")+'">'+x.sub.pz+"</span>":'<span class="mut">-</span>')+"</td>"
-        +'<td class="num mut" title="Wykonanie z '+monthLabel(addMonths(m,-1))+'">'+pln(x.pm)+"</td>"
-        +'<td class="num"><input class="amount" data-plan="'+x.sub.id+'" value="'+(x.plan?x.plan.toString().replace(".",","):"")+'" placeholder="0,00"></td>'
-        +'<td class="num">'+pln(x.spent)+' <span class="mut" style="font-size:11px">('+pct+"%)</span></td>"
-        +'<td class="num '+(x.left<0?"neg":"pos")+'">'+pln(x.left)+"</td></tr>";
+      h+="<tr><td class='cat'>"+esc(x.sub.name)+(x.sub.note?' <span class="mut" style="font-size:11px">('+esc(x.sub.note)+")</span>":"")+"</td>"
+        +"<td class='pz'>"+(x.sub.pz?'<span class="badge '+x.sub.pz+'" title="'+(x.sub.pz==="P"?"Podstawowe (potrzeby)":"Zapasowe (chcenia)")+'">'+x.sub.pz+"</span>":'<span class="mut">-</span>')+"</td>"
+        +'<td class="num mut" data-label="PM" title="Wykonanie z '+monthLabel(addMonths(m,-1))+'">'+pln(x.pm)+"</td>"
+        +'<td class="num" data-label="Plan"><input class="amount" data-plan="'+x.sub.id+'" value="'+(x.plan?x.plan.toString().replace(".",","):"")+'" placeholder="0,00"></td>'
+        +'<td class="num" data-label="Wykonanie">'+pln(x.spent)+' <span class="mut" style="font-size:11px">('+pct+"%)</span></td>"
+        +'<td class="num '+(x.left<0?"neg":"pos")+'" data-label="Zostało">'+pln(x.left)+"</td></tr>";
     });
     h+="</table></div></div>";
   });
