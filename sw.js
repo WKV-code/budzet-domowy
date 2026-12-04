@@ -1,5 +1,5 @@
 /* Budżet Domowy - service worker (offline cache-first) */
-var CACHE = "budzet-domowy-v22";
+var CACHE = "budzet-domowy-v23";
 var ASSETS = [
   "./",
   "./index.html",

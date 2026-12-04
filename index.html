@@ -551,6 +551,7 @@ function renderPulpit(){
   zstable.sort(function(a,b){return b.v-a.v;});
 
   var h='<div class="grid g3">';
+    h+=saldoTile(m);
   h+='<div class="card"><h3>Środki do rozdysponowania</h3><div class="big">'+pln(z.srodki)+'</div>'
     +'<div class="hint">Płynne środki na koniec poprzedniego miesiąca: '+pln(liquidTotal(addMonths(m,-1)))+' (zakładka Płynne środki) + szacowany przychód miesiąca (pole poniżej)</div>'
     +'<label style="font-size:12px;margin-top:4px;display:block">Szacowany przychód miesiąca</label>'
@@ -649,6 +650,17 @@ function updateCatBalance(){
   if(!box) return;
   box.innerHTML=catBalanceHtml(window.__txnCat||catBalDefault(window.__txnKind||"expense"),month);
 }
+// ---------- v23: transakcja dwuzapisowa ----------
+function isAccCat(cid){ if(!state.liquid||!state.liquid.positions) return false; for(var i=0;i<state.liquid.positions.length;i++){ if(state.liquid.positions[i].subId===cid) return true; } return false; }
+function pairPartner(pid,excludeId){ for(var i=0;i<state.txns.length;i++){ var x=state.txns[i]; if(x.pairId===pid&&x.id!==excludeId) return x; } return null; }
+function pairIsMain(a,b){ var aa=(a.kind==="expense")&&isAccCat(a.catId), ba=(b.kind==="expense")&&isAccCat(b.catId); if(aa&&!ba) return false; if(ba&&!aa) return true; return a.amount<0; }
+function mirrorAmount(kind,amount){ return (kind==="expense")?Math.round(-amount*100)/100:Math.round(amount*100)/100; }
+function liqCatOptions(selected){ var h="", last=null; try{ last=localStorage.getItem("txnCat2"); }catch(e){} if(!selected&&last) selected="s:"+last; if(state.liquid&&state.liquid.positions){ state.liquid.positions.forEach(function(p){ if(!p.subId) return; var sb=subById(p.subId); if(!sb) return; h+='<option value="s:'+p.subId+'"'+(selected==="s:"+p.subId?" selected":"")+'>'+esc(sb.name)+'</option>'; }); } return h; }
+function updateMirror(){ var d=document.getElementById("f-dual"); if(!d||!d.checked) return; var k=document.getElementById("f-kind"), a=document.getElementById("f-amount"), m=document.getElementById("f-amount2"); if(!k||!a||!m) return; var v=parseAmount(a.value); if(isNaN(v)){ m.value=""; return; } var mv=(k.value==="expense")?-v:v; m.value=(mv<0?"-":(mv>0?"+":""))+Math.abs(mv).toFixed(2).replace(".",","); }
+function pairAudit(){ var byPair={}, order=[], problems=[]; state.txns.forEach(function(t){ if(!t.pairId) return; if(!byPair[t.pairId]){ byPair[t.pairId]=[]; order.push(t.pairId); } byPair[t.pairId].push(t); }); order.forEach(function(pid){ var legs=byPair[pid]; if(legs.length===1){ problems.push({pairId:pid,msg:"noga bez partnera"}); return; } if(legs.length>2){ problems.push({pairId:pid,msg:"para ma "+legs.length+" nogi"}); return; } var a=legs[0], b=legs[1], main=a, mir=b; if(!pairIsMain(a,b)){ main=b; mir=a; } var exp=(main.kind==="expense")?-main.amount:main.amount; if(Math.round((mir.amount-exp)*100)!==0) problems.push({pairId:pid,msg:"kwota nogi lustrzanej niezgodna z regułą znaku"}); if(mir.kind!=="expense") problems.push({pairId:pid,msg:"noga lustrzana nie jest obciążeniem"}); if(a.date!==b.date) problems.push({pairId:pid,msg:"różne daty nóg pary"}); if((a.note||null)!==(b.note||null)) problems.push({pairId:pid,msg:"różne opisy nóg pary"}); }); return {pairs:order.length,problems:problems}; }
+function pairAuditHtml(){ var pa=pairAudit(); if(!pa.pairs) return '<div class="hint">Brak transakcji dwuzapisowych.</div>'; if(!pa.problems.length) return '<div class="pos">Pary: '+pa.pairs+', wszystkie zgodne.</div>'; var h='<div class="neg">Problemy: '+pa.problems.length+'</div><ul style="margin:6px 0 0 16px">'; pa.problems.forEach(function(x){ h+='<li>'+esc(x.msg)+' <button class="btn mini sec" data-action="pair-unlink" data-id="'+x.pairId+'">Rozłącz parę</button></li>'; }); return h+'</ul>'; }
+function saldoTile(m){ var liq={}; if(state.liquid&&state.liquid.positions){ state.liquid.positions.forEach(function(p){ if(p.subId) liq[p.subId]=true; }); } var probs=[], I=0, E=0, A=0; var firstMonth=(txnsOf(addMonths(m,-1)).length===0); txnsOf(m).forEach(function(t){ if(t.kind==="income"){ I+=t.amount; return; } var isOpen=t.note&&String(t.note).indexOf("Otwarcie")===0; if(liq[t.catId]){ if(!isOpen) A+=t.amount; } else E+=t.amount; }); if(!firstMonth){ var diff=Math.round((A-(I-E))*100)/100; if(diff!==0) probs.push("Nierównanie dwuzapisu: nogi rachunkowe różnią się od (dochody - wydatki) o "+(diff>0?"+":"-")+pln(Math.abs(diff))+"."); } var pa=pairAudit(); if(pa.problems.length) probs.push("Pary dwuzapisowe: "+pa.problems.length+" problemów - szczegóły w zakładce Dane."); var pm=addMonths(m,-1), pm2=addMonths(m,-2); if(state.liquid&&state.liquid.positions){ state.liquid.positions.forEach(function(p){ if(!p.subId) return; var v1=liquidVal(p,pm), v2=liquidVal(p,pm2), had=false; for(var i=0;i<state.txns.length;i++){ var t=state.txns[i]; if(t.catId===p.subId&&t.date.slice(0,7)===pm){ had=true; break; } } if(v2!==0&&v1===0&&!had) probs.push("Pozycja \""+p.name+"\": stan z końca "+monthLabel(pm2)+" ("+pln(v2)+") znika w "+monthLabel(pm)+" bez transakcji."); }); } var ci=cardInfo(); var h='<div class="card"><h3>Kontrola sald</h3>'; if(!probs.length){ h+='<div class="pos">Sald zgodne</div>'; } else{ h+='<div class="neg">Problemy: '+probs.length+'</div><ul style="margin:6px 0 0 16px">'; probs.forEach(function(x){ h+='<li>'+esc(x)+'</li>'; }); h+='</ul>'; } if(firstMonth) h+='<div class="hint" style="margin-top:6px">Pierwszy miesiąc danych: kontrola dwuzapisu pominięta.</div>'; if(ci&&ci.sub) h+='<div class="hint" style="margin-top:6px">Karta: saldo '+pln(Math.round((spentOf(m,ci.sub.id)+ci.limit)*100)/100)+' (limit + wykonanie).</div>'; return h+'</div>'; }
+
 function renderTransakcje(){
   var h='<div class="card"><h3>Dodaj / edytuj transakcję</h3><form class="txn" id="txn-form">';
   var kind=window.__txnKind||"expense";
@@ -656,6 +668,12 @@ function renderTransakcje(){
   h+='<label>Kategoria<select id="f-cat">'+catOptions(kind, window.__txnCat||null)+'</select></label>';
   h+='<label>Data<input type="date" id="f-date" value="'+(window.__txnDate||defaultTxnDate())+'" required></label>';
   h+='<label>Kwota (zł)<span style="display:inline-flex;gap:6px;align-items:center"><input class="amount" id="f-amount" inputmode="decimal" placeholder="0,00" required><button type="button" class="btn mini sec" data-action="toggle-sign" title="Zmień znak kwoty (ujemna = np. korekta dochodu, rozchód z aktywu)">±</button><button type="button" class="btn mini sec" data-action="f-calc" title="Kalkulator kwoty (dodawanie, odejmowanie, mnożenie, dzielenie)">∑</button></span></label>';
+  var dual=(typeof window.__txnDual==="boolean")?window.__txnDual:(localStorage.getItem("txnDual")==="1");
+  if(editTxnId){ var et=findTxn(editTxnId); if(et&&et.pairId) dual=true; }
+  h+='<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="f-dual"'+(dual?" checked":"")+'> Transakcja dwuzapisowa</label>';
+  h+='<div id="f-dual-box"'+(dual?"":' style="display:none"')+'>'
+    +'<label>Kategoria (rachunek)<select id="f-cat2">'+liqCatOptions(window.__txnCat2||null)+'</select></label>'
+    +'<label>Kwota druga (zł)<input class="amount" id="f-amount2" readonly placeholder="wyliczana automatycznie"></label></div>';
   h+='<label>Opis<input id="f-note" placeholder="np. sklepowe"></label>';
   h+='<button class="btn" type="submit">'+(editTxnId?"Zapisz zmiany":"Dodaj")+'</button>';
   if(editTxnId) h+='<button class="btn sec" type="button" data-action="cancel-edit">Anuluj</button>';
@@ -664,17 +682,20 @@ function renderTransakcje(){
   h+="</div>";
 
   var tx=txnsOf(month).slice().sort(function(a,b){ return a.date<b.date?1:(a.date>b.date?-1:0); });
-  h+='<div class="card" style="margin-top:12px"><h3>Transakcje: '+monthLabel(month)+' ('+tx.length+')</h3>';
+  var rows=[], nDual=0;
+  tx.forEach(function(t){ var mir=t.pairId?pairPartner(t.pairId,t.id):null; if(mir){ if(!pairIsMain(t,mir)) return; nDual++; } rows.push({t:t,mir:mir}); });
+  h+='<div class="card" style="margin-top:12px"><h3>Transakcje: '+monthLabel(month)+' ('+rows.length+(nDual?', w tym '+nDual+' dwuzapisowych':'')+')</h3>';
   if(!tx.length) h+='<div class="empty">Brak transakcji w tym miesiącu.</div>';
   else{
     h+='<div style="overflow-x:auto"><table><tr><th>Data</th><th>Kategoria</th><th>Opis</th><th class="num">Kwota</th><th></th></tr>';
-    tx.forEach(function(t){
-      var catName="", grpName="", color="#94a3b8";
+    rows.forEach(function(r){
+      var t=r.t, mir=r.mir, catName="", grpName="", color="#94a3b8", cat2Name="";
       if(t.kind==="income"){ var ic=incById(t.catId); catName=ic?ic.name:"?"; color="#16a34a"; }
       else{ var sb=subById(t.catId); if(sb){ catName=sb.name; var g=groupById(sb.groupId); grpName=g?g.name:""; color=groupColor(sb.groupId); } }
+      if(mir){ var sb2=(mir.kind==="income")?incById(mir.catId):subById(mir.catId); cat2Name=sb2?sb2.name:"?"; }
       var sa=t.kind==="income"?t.amount:-t.amount;
       h+="<tr><td>"+esc(t.date)+"</td>"
-        +"<td>"+(grpName?'<span class="dot" style="background:'+color+';margin-right:6px"></span><span class="mut">'+esc(grpName)+" · </span>":"")+esc(catName)+"</td>"
+        +"<td>"+(grpName?'<span class="dot" style="background:'+color+';margin-right:6px"></span><span class="mut">'+esc(grpName)+" · </span>":"")+esc(catName)+(mir?" ⇄ "+esc(cat2Name):"")+"</td>"
         +"<td class='mut'>"+esc(t.note||"")+"</td>"
         +'<td class="num '+(sa>=0?"pos":"neg")+'">'+(sa>=0?"+":"-")+pln(Math.abs(sa))+"</td>"
         +'<td class="num"><button class="btn mini sec" data-action="edit-txn" data-id="'+t.id+'">Edytuj</button> '
@@ -876,7 +897,8 @@ function renderPlynne(){
 
 // ---------- kategorie i dane ----------
 function renderDane(){
-  var h='<div class="card"><h3>Grupy kategorii</h3><table><tr><th>Nazwa</th><th>Typ</th><th class="num">Podkategorie</th><th></th></tr>';
+  var h='<div class="card"><h3>Kontrola par (dwuzapis)</h3>'+pairAuditHtml()+'</div>';
+  h+='<div class="card"><h3>Grupy kategorii</h3><table><tr><th>Nazwa</th><th>Typ</th><th class="num">Podkategorie</th><th></th></tr>';
   state.groups.forEach(function(g){
     var n=subsOf(g.id).length;
     h+="<tr><td><input data-gname='"+g.id+"' value=\""+esc(g.name)+'" style="width:100%"></td>'
@@ -966,12 +988,17 @@ function renderAll(){
 // ---------- akcje ----------
 function findTxn(id){ for(var i=0;i<state.txns.length;i++) if(state.txns[i].id===id) return state.txns[i]; return null; }
 function fillForm(t){
-  window.__txnKind=t.kind;
-  window.__txnCat=(t.kind==="income"?"i:":"s:")+t.catId;
-  window.__txnDate=t.date;
-  editTxnId=t.id;
+  var main=t, mir=t.pairId?pairPartner(t.pairId,t.id):null;
+  if(mir&&!pairIsMain(t,mir)){ main=mir; mir=t; }
+  window.__txnKind=main.kind;
+  window.__txnCat=(main.kind==="income"?"i:":"s:")+main.catId;
+  window.__txnDate=main.date;
+  window.__txnCat2=mir?("s:"+mir.catId):window.__txnCat2;
+  window.__txnDual=!!mir;
+  editTxnId=main.id;
   activeTab="transakcje"; renderView();
-  var a=document.getElementById("f-amount"); if(a){ a.value=t.amount.toString().replace(".",","); a.focus(); }
+  var a=document.getElementById("f-amount"); if(a){ a.value=main.amount.toString().replace(".",","); a.focus(); }
+  updateMirror();
 }
 function submitTxn(){
   var kind=document.getElementById("f-kind").value;
@@ -982,13 +1009,31 @@ function submitTxn(){
   if(!catRaw||!date||amount===0){ alert("Proszę podać kategorię, datę i kwotę różną od zera."); return; }
   var catId=catRaw.slice(2), isIncome=catRaw.slice(0,2)==="i:";
   if(isIncome!== (kind==="income")){ alert("Wybrana kategoria nie pasuje do rodzaju transakcji."); return; }
+  var dualEl=document.getElementById("f-dual"), dual=!!(dualEl&&dualEl.checked);
+  var cat2=null, cat2Raw=(dual&&document.getElementById("f-cat2"))?document.getElementById("f-cat2").value:"";
+  if(cat2Raw) cat2=cat2Raw.slice(2);
+  if(dual&&(!cat2||cat2===catId)){ alert("Proszę wybrać kategorię rachunkową (inną niż główna) dla drugiej nogi zapisu."); return; }
+  var mAmt=mirrorAmount(kind,amount);
   if(editTxnId){
     var t=findTxn(editTxnId);
-    if(t){ t.kind=kind; t.catId=catId; t.date=date; t.amount=amount; t.note=note||null; }
-    editTxnId=null; window.__txnKind=null; window.__txnCat=null; window.__txnDate=null;
+    if(t){
+      var mt=t.pairId?pairPartner(t.pairId,t.id):null;
+      if(mt&&!dual){ alert("Ta transakcja jest częścią pary dwuzapisowej. Proszę zachować dwuzapis albo usunąć całą parę."); return; }
+      if(!mt&&dual){ alert("Edycja pojedynczego wpisu nie tworzy pary. Proszę dodać nową transakcję dwuzapisową."); return; }
+      t.kind=kind; t.catId=catId; t.date=date; t.amount=amount; t.note=note||null;
+      if(mt&&dual){ mt.kind="expense"; mt.catId=cat2; mt.date=date; mt.amount=mAmt; mt.note=note||null; }
+    }
+    editTxnId=null; window.__txnKind=null; window.__txnCat=null; window.__txnDate=null; window.__txnCat2=null; window.__txnDual=null;
   }else{
-    state.txns.push({id:uid(), date:date, kind:kind, catId:catId, amount:amount, note:note||null});
+    if(dual){
+      var pid=uid();
+      state.txns.push({id:uid(), pairId:pid, date:date, kind:kind, catId:catId, amount:amount, note:note||null});
+      state.txns.push({id:uid(), pairId:pid, date:date, kind:"expense", catId:cat2, amount:mAmt, note:note||null});
+    }else{
+      state.txns.push({id:uid(), date:date, kind:kind, catId:catId, amount:amount, note:note||null});
+    }
   }
+  try{ localStorage.setItem("txnDual",dual?"1":"0"); if(cat2) localStorage.setItem("txnCat2",cat2); }catch(e){}
   saveState(); renderView();
 }
 function exportJSON(){
@@ -3701,8 +3746,9 @@ document.getElementById("view").addEventListener("click",function(ev){
   var el=ev.target.closest("[data-action]"); if(!el) return;
   var a=el.getAttribute("data-action"), id=el.getAttribute("data-id");
   if(a==="edit-txn"){ var t=findTxn(id); if(t) fillForm(t); }
-  else if(a==="del-txn"){ if(confirm("Usunąć tę transakcję?")){ state.txns=state.txns.filter(function(x){return x.id!==id;}); saveState(); renderView(); } }
-  else if(a==="cancel-edit"){ editTxnId=null; window.__txnKind=null; window.__txnCat=null; window.__txnDate=null; renderView(); }
+  else if(a==="del-txn"){ var dtx=findTxn(id); if(dtx&&dtx.pairId){ if(confirm("Usunąć obie transakcje pary dwuzapisowej?")){ var dpid=dtx.pairId; state.txns=state.txns.filter(function(x){return x.pairId!==dpid;}); saveState(); renderView(); } } else if(confirm("Usunąć tę transakcję?")){ state.txns=state.txns.filter(function(x){return x.id!==id;}); saveState(); renderView(); } }
+  else if(a==="pair-unlink"){ state.txns.forEach(function(x){ if(x.pairId===id) delete x.pairId; }); saveState(); renderView(); }
+  else if(a==="cancel-edit"){ editTxnId=null; window.__txnKind=null; window.__txnCat=null; window.__txnDate=null; window.__txnCat2=null; window.__txnDual=null; renderView(); }
   else if(a==="f-calc"){
     calcShow();
   }
@@ -3802,10 +3848,15 @@ document.getElementById("import-file").addEventListener("change",function(ev){
 document.getElementById("view").addEventListener("submit",function(ev){
   if(ev.target && ev.target.id==="txn-form"){ ev.preventDefault(); submitTxn(); }
 });
+document.getElementById("view").addEventListener("input",function(ev){
+  if(ev.target && ev.target.id==="f-amount") updateMirror();
+});
 document.getElementById("view").addEventListener("change",function(ev){
   var t=ev.target;
   if(t.id==="f-kind"){ window.__txnKind=t.value; window.__txnCat=null; renderView(); return; }
   if(t.id==="f-cat"){ window.__txnCat=t.value; updateCatBalance(); return; }
+  if(t.id==="f-dual"){ var dbox=document.getElementById("f-dual-box"); if(dbox){ dbox.style.display=t.checked?"":"none"; } updateMirror(); return; }
+  if(t.id==="f-cat2"){ window.__txnCat2=t.value; updateMirror(); return; }
   var d;
   if(t.hasAttribute && (d=t.getAttribute("data-plan"))){ setPlan(month,d,parseAmount(t.value)); renderView(); }
   else if(t.hasAttribute && (d=t.getAttribute("data-incplan"))){ setIncPlan(month,d,parseAmount(t.value)); renderView(); }
