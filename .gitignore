@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Sekrety i poświadczenia — nigdy nie commitujemy
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*secret*
+*credential*
+*password*
+haslo*.txt
